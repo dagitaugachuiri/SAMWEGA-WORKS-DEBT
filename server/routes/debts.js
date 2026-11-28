@@ -1,5 +1,5 @@
 const express = require('express');
-const { collection, addDoc, getDocs, query, where, or, orderBy, limit, startAfter, doc, getDoc, updateDoc, setDoc, getFirestore, arrayUnion } = require('firebase/firestore');
+const { collection, addDoc, getDocs, query, where, or, orderBy, limit, startAfter, doc, getDoc, updateDoc, setDoc, getFirestore, arrayUnion, getCountFromServer } = require('firebase/firestore');
 const { getFirestoreApp } = require('../services/firebase');
 const { authenticate } = require('../middleware/auth');
 const { validate, schemas } = require('../middleware/validation');
@@ -178,8 +178,14 @@ router.get('/', authenticate, async (req, res) => {
     q = query(q, limit(limitNum));
 
     if (offsetNum > 0) {
-      const offsetQuery = query(collection(db, 'debts'), orderBy(sortBy, sortOrder));
-      const offsetSnapshot = await getDocs(offsetQuery);
+      // Read only the docs up to the cursor (same filters + sort as the main query),
+      // instead of downloading the entire collection.
+      let cursorQ = query(collection(db, 'debts'));
+      if (status && ['pending', 'paid', 'partially_paid'].includes(status)) {
+        cursorQ = query(cursorQ, where('status', '==', status));
+      }
+      cursorQ = query(cursorQ, orderBy(sortBy, sortOrder), limit(offsetNum));
+      const offsetSnapshot = await getDocs(cursorQ);
       const lastVisible = offsetSnapshot.docs[offsetNum - 1];
       if (lastVisible) {
         q = query(q, startAfter(lastVisible));
@@ -190,13 +196,6 @@ router.get('/', authenticate, async (req, res) => {
     console.log('Executing Firestore query...');
     const snapshot = await getDocs(q);
     console.log(`Query execution complete. Found ${snapshot.size} documents in Firestore.`);
-
-    if (snapshot.empty && !isAdmin) {
-      console.log('Checking if any debts exist at all for this user in the whole collection...');
-      const checkAll = await getDocs(collection(db, 'debts'));
-      const sample = checkAll.docs.slice(0, 3).map(d => ({ id: d.id, userId: d.data().userId }));
-      console.log('Sample of all debts in collection (first 3):', sample);
-    }
 
     const debts = snapshot.docs.map(doc => {
       const data = doc.data();
@@ -215,19 +214,21 @@ router.get('/', authenticate, async (req, res) => {
     const activeDebts = debts.filter(debt => debt.status !== 'deleted');
     const filteredDebts = status === 'overdue' ? activeDebts.filter(debt => debt.status === 'overdue') : activeDebts;
 
-    // Get total count for pagination info
-    const totalQuery = isAdmin
-      ? query(collection(db, 'debts'))
-      : query(collection(db, 'debts'), where('userId', '==', userId));
-    const totalSnapshot = await getDocs(totalQuery);
+    // Get total count for pagination info (server-side count: no documents downloaded)
+    const debtsCol = collection(db, 'debts');
+    const baseCol = isAdmin ? [debtsCol] : [debtsCol, where('userId', '==', userId)];
     let total;
     if (status === 'overdue') {
-      total = totalSnapshot.docs.filter(doc => {
-        const data = doc.data();
-        return data.status !== 'deleted' && data.dueDate && data.dueDate.seconds && data.dueDate.seconds < currentTimestamp && (data.remainingAmount || 0) > 0;
+      // Overdue needs per-document checks, so only fetch non-paid debts, not everything.
+      const totalSnapshot = await getDocs(query(...baseCol, where('remainingAmount', '>', 0)));
+      total = totalSnapshot.docs.filter(d => {
+        const data = d.data();
+        return data.status !== 'deleted' && data.dueDate && data.dueDate.seconds && data.dueDate.seconds < currentTimestamp;
       }).length;
     } else {
-      total = totalSnapshot.docs.filter(doc => doc.data().status !== 'deleted').length;
+      const all = await getCountFromServer(query(...baseCol));
+      const deleted = await getCountFromServer(query(...baseCol, where('status', '==', 'deleted')));
+      total = all.data().count - deleted.data().count;
     }
 
     res.json({
@@ -519,7 +520,7 @@ router.post('/:id/payment', authenticate, validate(schemas.payment), async (req,
     await addDoc(collection(db, 'payment_logs'), paymentLogData);
 
     // Send SMS confirmation to store owner
-    const confirmationMessage = smsService.generatePaymentConfirmationSMS(debt, amount);
+    const confirmationMessage = smsService.generatePaymentConfirmationSMS(debt, amount, paymentMethod);
     const smsResult = await smsService.sendSMS(
       debt.storeOwner.phoneNumber,
       confirmationMessage,
@@ -607,7 +608,16 @@ router.post('/:debtId/manual-request', authenticate, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Manual payment already requested' });
     }
 
-    const smsMessage = `Manual payment requested for debt #${debt.debtCode}. Store: ${debt.store.name}, Owner: ${debt.storeOwner.name}, Amount: KES ${debt.amount}, Due: ${new Date(debt.dueDate).toLocaleDateString('en-GB')}. Please approve.`;
+    // dueDate is stored as a Firestore Timestamp ({ seconds, nanoseconds }), so new Date(dueDate) is "Invalid Date"
+    const rawDue = debt.dueDate;
+    const dueObj = rawDue && typeof rawDue.toDate === 'function'
+      ? rawDue.toDate()
+      : rawDue && rawDue.seconds
+        ? new Date(rawDue.seconds * 1000)
+        : rawDue ? new Date(rawDue) : null;
+    const dueText = dueObj && !isNaN(dueObj.getTime()) ? dueObj.toLocaleDateString('en-GB') : 'N/A';
+    const outstanding = debt.remainingAmount ?? debt.amount;
+    const smsMessage = `Manual payment requested for debt #${debt.debtCode}. Store: ${debt.store?.name || 'N/A'}, Owner: ${debt.storeOwner?.name || 'N/A'}, Amount: KES ${debt.amount}, Outstanding: KES ${outstanding}, Due: ${dueText}. Please approve.`;
     await smsService.sendSMS('+254715046894', smsMessage, userId, debtId);
 
     await updateDoc(debtRef, { manualPaymentRequested: true });

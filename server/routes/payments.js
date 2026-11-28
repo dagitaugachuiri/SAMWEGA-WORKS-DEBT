@@ -274,7 +274,8 @@ router.post('/generate-pdf', authenticate, async (req, res) => {
 // Get all payment logs
 router.get('/logs', authenticate, async (req, res) => {
   try {
-    const snapshot = await db.collection('payment_logs').get();
+    const limitNum = Math.min(parseInt(req.query.limit, 10) || 200, 500);
+    const snapshot = await db.collection('payment_logs').limit(limitNum).get();
     const logs = snapshot.docs.map(doc => ({
       id: doc.id,
       ...doc.data()

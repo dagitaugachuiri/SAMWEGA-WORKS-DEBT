@@ -191,7 +191,9 @@ class SMSProcessor {
       if (phoneNumber) {
         try {
           const customerName = debt.storeOwner?.name || debt.store?.name || senderName || 'Customer';
-          const validAmount = typeof amount === 'number' && !isNaN(amount) ? amount : 0;
+          const previousRemaining = Math.max(0, debt.amount - currentPaidAmount);
+          const appliedAmount = Math.min(amount, previousRemaining);
+          const validAmount = typeof appliedAmount === 'number' && !isNaN(appliedAmount) ? appliedAmount : 0;
           const validRemainingAmount = typeof newRemainingAmount === 'number' && !isNaN(newRemainingAmount) ? newRemainingAmount : 0;
           const validDebtCode = debt.debtCode || accountNumber || 'N/A';
 
@@ -213,7 +215,8 @@ class SMSProcessor {
               },
               remainingAmount: validRemainingAmount + validAmount
             },
-            validAmount
+            validAmount,
+            'mpesa_paybill'
           );
 
           await smsService.sendSMS(phoneNumber, confirmationMessage, debt.userId, 'payment_confirmation');
@@ -397,7 +400,8 @@ class SMSProcessor {
       // Send confirmation SMS
       try {
         const customerName = customer.name || senderName || 'Customer';
-        const validAmount = typeof amount === 'number' && !isNaN(amount) ? amount : 0;
+        const appliedTotal = updatedDebts.reduce((sum, d) => sum + (d.paymentApplied || 0), 0);
+        const validAmount = typeof appliedTotal === 'number' && !isNaN(appliedTotal) ? appliedTotal : 0;
         const totalRemainingAmount = updatedDebts
           .filter(d => typeof d.newRemainingAmount === 'number' && !isNaN(d.newRemainingAmount))
           .reduce((sum, d) => sum + d.newRemainingAmount, 0);
@@ -419,7 +423,8 @@ class SMSProcessor {
             storeOwner: { name: customerName, phoneNumber: normalizedPhone },
             remainingAmount: totalRemainingAmount + validAmount
           },
-          validAmount
+          validAmount,
+          'mpesa_paybill'
         );
 
         await smsService.sendSMS(normalizedPhone, confirmationMessage, customerRef.id, 'payment_confirmation');

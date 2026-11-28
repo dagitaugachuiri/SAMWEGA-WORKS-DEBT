@@ -28,7 +28,7 @@ router.get('/resolve/:identifier', async (req, res) => {
 
     // 2. Try by name (case-insensitive search in Firestore is hard without indexes, but for small user sets we can do this)
     // For now, let's just fetch all and find (matching the previous client-side logic)
-    const allUsers = await db.collection('users').get();
+    const allUsers = await db.collection('users').select('name', 'email').get();
     const userByName = allUsers.docs.find(doc => 
       (doc.data().name || '').toLowerCase() === lowerIdentifier
     );

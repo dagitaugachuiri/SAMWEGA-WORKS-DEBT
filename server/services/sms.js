@@ -127,14 +127,25 @@ class SMSService {
     return message;
   }
 
-  generatePaymentConfirmationSMS(debt, paymentAmount) {
+  generatePaymentConfirmationSMS(debt, paymentAmount, method) {
     console.log('💰 Generating payment confirmation SMS...');
     console.log(`   - Debt Code: ${debt.debtCode}`);
     console.log(`   - Payment Amount: ${paymentAmount}`);
 
     const { debtCode } = debt;
+    const fmt = (n) => new Intl.NumberFormat('en-KE', { maximumFractionDigits: 0 }).format(Number(n) || 0);
+    const methodLabels = {
+      cash: 'Cash',
+      mpesa: 'M-Pesa',
+      mpesa_paybill: 'M-Pesa Paybill',
+      manual_mpesa: 'M-Pesa',
+      bank: 'Bank',
+      cheque: 'Cheque',
+    };
+    const methodText = method ? ` via ${methodLabels[method] || method}` : '';
+    const balance = Math.max(0, (Number(debt.remainingAmount) || 0) - (Number(paymentAmount) || 0));
 
-    const smsMessage = `Dear ${debt.storeOwner.name}, Payment of ${paymentAmount} received for debt #${debtCode}. balance ${debt.remainingAmount - paymentAmount} for inquiries call 0113689071 Thank you.`;
+    const smsMessage = `Dear ${debt.storeOwner.name}, Payment of Ksh ${fmt(paymentAmount)}${methodText} received for debt #${debtCode}. Balance: Ksh ${fmt(balance)}. For inquiries call 0113689071. Thank you.`;
 
     console.log('✅ Payment confirmation SMS generated successfully');
     console.log(`   - Message length: ${smsMessage.length} characters`);

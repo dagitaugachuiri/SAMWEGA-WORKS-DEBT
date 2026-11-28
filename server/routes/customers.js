@@ -19,7 +19,8 @@ router.get('/', async (req, res) => {
   try {
     const { limit } = req.query;
     let query = db.collection('customers');
-    
+    if (limit) query = query.limit(parseInt(limit, 10));
+
     const snapshot = await query.get();
     const customers = snapshot.docs.map(doc => ({
       phoneNumber: doc.id,

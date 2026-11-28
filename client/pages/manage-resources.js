@@ -4,13 +4,15 @@ import { useRouter } from 'next/router';
 import { ArrowLeft, Plus, Trash2, Edit } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { apiService } from '../lib/api';
+import { clearBanksCache } from '../lib/useBanks';
 
 export default function ManageResources() {
   const router = useRouter();
 
   const [vehicles, setVehicles] = useState([]);
   const [salesReps, setSalesReps] = useState([]);
-  const [showInput, setShowInput] = useState(null); // "vehicle" | "rep" | null
+  const [banks, setBanks] = useState([]);
+  const [showInput, setShowInput] = useState(null); // "vehicle" | "rep" | "bank" | null
   const [inputValue, setInputValue] = useState('');
 
   // Load from API
@@ -21,6 +23,12 @@ export default function ManageResources() {
         const rRes = await apiService.config.getSalesReps();
         if (vRes.data.success) setVehicles(vRes.data.data);
         if (rRes.data.success) setSalesReps(rRes.data.data);
+        try {
+          const bRes = await apiService.config.getBanks();
+          if (bRes.data.success) setBanks(bRes.data.data);
+        } catch (bankErr) {
+          console.error('Error loading banks:', bankErr);
+        }
       } catch (err) {
         console.error('Error loading data:', err);
         toast.error('Failed to load data');
@@ -45,11 +53,18 @@ export default function ManageResources() {
           setSalesReps([...salesReps, response.data.data]);
           toast.success('Sales rep added');
         }
+      } else if (showInput === 'bank') {
+        const response = await apiService.config.addBank(inputValue);
+        if (response.data.success) {
+          setBanks([...banks, response.data.data]);
+          clearBanksCache();
+          toast.success('Bank added');
+        }
       }
       setInputValue('');
       setShowInput(null);
     } catch (err) {
-      toast.error('Error adding: ' + err.message);
+      toast.error('Error adding: ' + (err.response?.data?.error || err.message));
     }
   };
 
@@ -77,6 +92,19 @@ export default function ManageResources() {
     }
   };
 
+  const deleteBank = async (id) => {
+    try {
+      const response = await apiService.config.deleteBank(id);
+      if (response.data.success) {
+        setBanks(banks.filter((b) => b.id !== id));
+        clearBanksCache();
+        toast.success('Bank deleted');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Error deleting bank');
+    }
+  };
+
   return (
     <Layout>
       <div className="min-h-screen bg-gray-50">
@@ -90,7 +118,7 @@ export default function ManageResources() {
                 <ArrowLeft className="h-5 w-5" />
               </button>
               <h1 className="text-xl font-semibold text-gray-900">
-                Manage Sales Reps & Vehicles
+                Manage Sales Reps, Vehicles & Banks
               </h1>
             </div>
           </div>
@@ -160,6 +188,41 @@ export default function ManageResources() {
               ))}
             </ul>
           </div>
+
+          {/* Banks */}
+          <div className="bg-white shadow rounded-lg p-6">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-lg font-medium">Banks / Wallets</h2>
+              <button
+                onClick={() => setShowInput('bank')}
+                className="btn-primary flex items-center space-x-2"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Add Bank</span>
+              </button>
+            </div>
+            <p className="text-sm text-gray-500 mb-2">
+              Only admins can add or remove bank wallets
+            </p>
+            <ul className="divide-y divide-gray-200">
+              {banks.map((bank) => (
+                <li
+                  key={bank.id}
+                  className="flex justify-between items-center py-2"
+                >
+                  <span>{bank.name}</span>
+                  <div className="flex space-x-2">
+                    <button
+                      onClick={() => deleteBank(bank.id)}
+                      className="p-1 text-red-600 hover:bg-red-50 rounded"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
         </main>
 
         {/* Custom Input Modal */}
@@ -167,14 +230,14 @@ export default function ManageResources() {
           <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-30">
             <div className="bg-white rounded-lg shadow-lg p-6 w-80">
               <h2 className="text-lg font-semibold mb-4">
-                {showInput === 'vehicle' ? 'Add Vehicle' : 'Add Sales Rep'}
+                {showInput === 'vehicle' ? 'Add Vehicle' : showInput === 'bank' ? 'Add Bank' : 'Add Sales Rep'}
               </h2>
               <input
                 type="text"
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 placeholder={
-                  showInput === 'vehicle' ? 'Enter Plate Number' : 'Enter Name'
+                  showInput === 'vehicle' ? 'Enter Plate Number' : showInput === 'bank' ? 'Enter Bank Name' : 'Enter Name'
                 }
                 className="w-full border rounded p-2 mb-4"
               />

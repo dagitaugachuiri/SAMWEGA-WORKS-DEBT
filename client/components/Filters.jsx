@@ -1,5 +1,6 @@
 import { Search, Car, Plus } from 'lucide-react';
 import { Tooltip } from 'react-tooltip';
+import { useBanks } from '../lib/useBanks';
 
 export default function Filters({
   searchTerm,
@@ -14,15 +15,7 @@ export default function Filters({
   onDateRangeChange,
   createDebtHandler
 }) {
-  // Bank options from PaymentModal.jsx
-  const bankOptions = [
-    'Equity',
-    'Old KCB',
-    'New KCB',
-    'Old Absa',
-    'New Absa',
-    'Family'
-  ];
+  const bankOptions = useBanks();
 
   return (
     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">

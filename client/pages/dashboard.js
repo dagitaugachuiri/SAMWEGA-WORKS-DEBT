@@ -4,6 +4,7 @@ import { signOut } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { useAuth } from './_app';
 import { apiService } from '../lib/api';
+import { useBanks } from '../lib/useBanks';
 import { toast } from 'react-hot-toast';
 import { Plus, FileText, CreditCard, Users } from 'lucide-react';
 import { Tooltip } from 'react-tooltip';
@@ -17,6 +18,7 @@ import TestModal from '../components/TestModal';
 import UserMenu from '../components/UserMenu';
 
 export default function Dashboard() {
+  const bankOptions = useBanks();
   // State
   const [debts, setDebts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -162,7 +164,6 @@ export default function Dashboard() {
         })()
       : true;
 
-    const bankOptions = ['Equity', 'Old KCB', 'New KCB', 'Old Absa', 'New Absa', 'Family'];
     const matchesMethod = methodFilter === 'all'
       ? true
       : methodFilter === 'mpesa_paybill' || methodFilter === 'manual_mpesa' || methodFilter === 'cash'

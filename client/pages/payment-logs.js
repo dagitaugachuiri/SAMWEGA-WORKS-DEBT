@@ -6,6 +6,7 @@ import { useAuth } from './_app';
 import { toast } from 'react-hot-toast';
 import { DownloadIcon, Home, Clipboard, Check, Brain } from 'lucide-react';
 import { apiService } from '../lib/api';
+import { useBanks } from '../lib/useBanks';
 
 export default function PaymentLogs() {
   const [logs, setLogs] = useState([]);
@@ -25,7 +26,7 @@ export default function PaymentLogs() {
   const [vehicleFilter, setVehicleFilter] = useState('all');
   const { user } = useAuth();
   const router = useRouter();
-  const bankOptions = ['Equity', 'Old KCB', 'New KCB', 'Old Absa', 'New Absa', 'Family'];
+  const bankOptions = useBanks();
 
   const formatTimestamp = (timestamp) => {
     if (!timestamp || timestamp === 'N/A' || timestamp === 'Invalid Date' || timestamp === 'undefined' || timestamp === 'null') return 'N/A';

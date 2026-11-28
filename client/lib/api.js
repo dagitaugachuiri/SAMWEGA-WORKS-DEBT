@@ -160,6 +160,11 @@ export const apiService = {
     getSalesReps: () => api.get('/api/config/salesReps'),
     addSalesRep: (name) => api.post('/api/config/salesReps', { name }),
     deleteSalesRep: (id) => api.delete(`/api/config/salesReps/${id}`),
+
+    // Banks / wallets
+    getBanks: () => api.get('/api/config/banks'),
+    addBank: (name) => api.post('/api/config/banks', { name }),
+    deleteBank: (id) => api.delete(`/api/config/banks/${id}`),
   },
 
   // Supplier debts

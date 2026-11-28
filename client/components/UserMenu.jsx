@@ -1,5 +1,5 @@
 // components/UserMenu.jsx
-import { LogOut, Settings, UserPlus, Users, Package } from 'lucide-react';
+import { LogOut, Settings, UserPlus, Users, Package, Wallet } from 'lucide-react';
 import { Tooltip } from 'react-tooltip';
 import { useRouter } from 'next/router';
 import { toast } from 'react-hot-toast';
@@ -19,6 +19,7 @@ export default function UserMenu({ user, isDisabled, onLogout, showUserMenu, set
   const handleCreateUser = () => handleNavigation('/create-user', 'Create User');
   const handleManageUsers = () => handleNavigation('/manage-users', 'Manage Users');
   const handleManageSystem = () => handleNavigation('/system-management', 'Manage System');
+  const handleManageResources = () => handleNavigation('/manage-resources', 'Manage Resources');
   const handleManageCustomers = () => handleNavigation('/customers', 'Manage Customers');
   const handleManageSupplierDebts = () => handleNavigation('/manage-supplier-debts', 'Manage Supplier Debts');
 
@@ -69,6 +70,14 @@ export default function UserMenu({ user, isDisabled, onLogout, showUserMenu, set
             
           
             
+            <button
+              onClick={handleManageResources}
+              className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 w-full text-left flex items-center space-x-2"
+            >
+              <Wallet className="h-4 w-4" />
+              <span>Vehicles, Reps & Banks</span>
+            </button>
+
             <button
               onClick={handleManageSupplierDebts}
               className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 w-full text-left flex items-center space-x-2"

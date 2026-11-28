@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { apiService } from '../lib/api';
 import { useAuth } from '../pages/_app';
+import { useBanks } from '../lib/useBanks';
 
 
 export default function PaymentModal({ debt, onClose, onSuccess }) {
@@ -16,6 +17,7 @@ export default function PaymentModal({ debt, onClose, onSuccess }) {
   const bankDetailsRef = useRef(null);
   const formRef = useRef(null);
   const { user } = useAuth();
+  const bankOptions = useBanks();
 
   // Fetch creator's name from API
   useEffect(() => {
@@ -204,15 +206,6 @@ export default function PaymentModal({ debt, onClose, onSuccess }) {
       currency: 'KES',
     }).format(amount);
   };
-
-  const bankOptions = [
-    'Equity',
-    'Old KCB',
-    'New KCB',
-    'Old Absa',
-    'New Absa',
-    'Family',
-  ];
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">

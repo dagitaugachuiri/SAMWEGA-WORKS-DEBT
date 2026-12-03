@@ -58,6 +58,7 @@ export const apiService = {
     generatePDF: (data) => api.post('/api/payments/generate-pdf', data, { responseType: 'blob' }),
     checkDebt: (debtCode) => api.post('/api/payments/processor/check-debt', { debtCode }),
     getAllLogs: () => api.get('/api/payments/logs'),
+    getLogsByDebt: (debtId) => api.get('/api/payments/logs', { params: { debtId } }),
     verifyLog: (id) => api.patch(`/api/payments/logs/${id}/verify`),
     verifyTransaction: (data) => api.post('/api/payments/verify-transaction', data),
   },

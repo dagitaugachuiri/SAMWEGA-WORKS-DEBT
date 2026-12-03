@@ -274,8 +274,19 @@ router.post('/generate-pdf', authenticate, async (req, res) => {
 // Get all payment logs
 router.get('/logs', authenticate, async (req, res) => {
   try {
-    const limitNum = Math.min(parseInt(req.query.limit, 10) || 200, 500);
-    const snapshot = await db.collection('payment_logs').limit(limitNum).get();
+    // Optional filters so a page can ask only for what it needs:
+    //   ?debtId=<id>   logs for one debt (used by the debt detail page)
+    //   ?limit=<n>     cap the number of logs returned
+    // With no query params this returns everything, as before.
+    let logsQuery = db.collection('payment_logs');
+    if (req.query.debtId) {
+      logsQuery = logsQuery.where('debtId', '==', String(req.query.debtId));
+    }
+    const limitNum = parseInt(req.query.limit, 10);
+    if (limitNum > 0) {
+      logsQuery = logsQuery.limit(Math.min(limitNum, 5000));
+    }
+    const snapshot = await logsQuery.get();
     const logs = snapshot.docs.map(doc => ({
       id: doc.id,
       ...doc.data()

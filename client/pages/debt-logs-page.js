@@ -95,10 +95,9 @@ export default function DebtLogsPage() {
   const fetchPaymentLogs = async (debtId) => {
     try {
       setLoading(true);
-      const response = await apiService.payments.getAllLogs();
+      const response = await apiService.payments.getLogsByDebt(debtId);
       if (response.data.success) {
-        const filteredLogs = response.data.data.filter(log => log.debtId === debtId);
-        setPaymentLogs(filteredLogs);
+        setPaymentLogs(response.data.data);
       }
     } catch (error) {
       console.error('Error fetching payment logs:', error);

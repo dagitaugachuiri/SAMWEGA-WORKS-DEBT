@@ -4,6 +4,7 @@ const { getFirestoreApp } = require('../services/firebase');
 const { authenticate } = require('../middleware/auth');
 const { validate, schemas } = require('../middleware/validation');
 const smsService = require('../services/sms');
+const defaulting = require('../services/defaulting');
 
 const axios = require('axios');
 const router = express.Router();
@@ -165,7 +166,7 @@ router.get('/', authenticate, async (req, res) => {
     let q = query(collection(db, 'debts'));
 
     // Apply status filter if provided (excluding overdue)
-    if (status && ['pending', 'paid', 'partially_paid'].includes(status)) {
+    if (status && ['pending', 'paid', 'partially_paid', 'defaulted'].includes(status)) {
       q = query(q, where('status', '==', status));
     }
 
@@ -181,7 +182,7 @@ router.get('/', authenticate, async (req, res) => {
       // Read only the docs up to the cursor (same filters + sort as the main query),
       // instead of downloading the entire collection.
       let cursorQ = query(collection(db, 'debts'));
-      if (status && ['pending', 'paid', 'partially_paid'].includes(status)) {
+      if (status && ['pending', 'paid', 'partially_paid', 'defaulted'].includes(status)) {
         cursorQ = query(cursorQ, where('status', '==', status));
       }
       cursorQ = query(cursorQ, orderBy(sortBy, sortOrder), limit(offsetNum));
@@ -199,7 +200,7 @@ router.get('/', authenticate, async (req, res) => {
 
     const debts = snapshot.docs.map(doc => {
       const data = doc.data();
-      const isOverdue = data.status !== 'deleted' && data.dueDate && data.dueDate.seconds && data.dueDate.seconds < currentTimestamp && (data.remainingAmount || 0) > 0;
+      const isOverdue = data.status !== 'deleted' && data.status !== 'defaulted' && data.dueDate && data.dueDate.seconds && data.dueDate.seconds < currentTimestamp && (data.remainingAmount || 0) > 0;
       return {
         id: doc.id,
         ...data,
@@ -223,7 +224,7 @@ router.get('/', authenticate, async (req, res) => {
       const totalSnapshot = await getDocs(query(...baseCol, where('remainingAmount', '>', 0)));
       total = totalSnapshot.docs.filter(d => {
         const data = d.data();
-        return data.status !== 'deleted' && data.dueDate && data.dueDate.seconds && data.dueDate.seconds < currentTimestamp;
+        return data.status !== 'deleted' && data.status !== 'defaulted' && data.dueDate && data.dueDate.seconds && data.dueDate.seconds < currentTimestamp;
       }).length;
     } else {
       const all = await getCountFromServer(query(...baseCol));
@@ -456,7 +457,7 @@ router.post('/:id/payment', authenticate, validate(schemas.payment), async (req,
     // Process payment directly (no external payment service needed)
     const newPaidAmount = (debt.paidAmount || 0) + amount;
     const newRemainingAmount = Math.max(0, debt.amount - newPaidAmount);
-    const newStatus = newRemainingAmount === 0 ? 'paid' : 'partially_paid';
+    const newStatus = defaulting.statusAfterPayment(debt.status, newRemainingAmount);
 
     // Use 'manual_mpesa' for mpesa payment method in debt record
     const effectivePaymentMethod = paymentMethod === 'mpesa' ? 'manual_mpesa' : paymentMethod;
@@ -471,6 +472,7 @@ router.post('/:id/payment', authenticate, validate(schemas.payment), async (req,
       lastPaymentDate: new Date(),
       lastUpdatedAt: new Date(),
       manualPaymentRequested: false,
+      ...(debt.status === 'defaulted' && newStatus === 'paid' ? { recoveredAfterDefault: true } : {}),
     };
 
     // Append bankDetails object to existing array if payment method is bank
@@ -557,7 +559,7 @@ router.post('/:id/payment', authenticate, validate(schemas.payment), async (req,
       const inventoryBackendUrl = process.env.INVENTORY_BACKEND_URL || 'http://localhost:8080';
       const webhookPayload = {
         debtCode: debt.debtCode,
-        status: newStatus,
+        status: defaulting.webhookStatus(newStatus),
         paidAmount: amount,
         paymentMethod: paymentMethod,
         paymentDate: paymentDate || new Date(),
@@ -865,5 +867,106 @@ router.post('/:id/resend-invoice-sms', authenticate, async (req, res) => {
 router.post('/reconcile', authenticate, async (req, res) => {
 
 });
+
+// ---------------------------------------------------------------------------
+// Defaulted debts (admin only)
+// A defaulted debt is one an admin is sure will not be paid back. It is left out
+// of the outstanding total, but it can still be paid later or restored.
+// ---------------------------------------------------------------------------
+const isVerifiedAdmin = (user) =>
+  !!user && user.viaToken === true && (user.role === 'admin' || user.admin === true);
+
+router.post('/:id/default', authenticate, async (req, res) => {
+  try {
+    if (!isVerifiedAdmin(req.user)) {
+      return res.status(403).json({ success: false, error: 'Only admins can default a debt' });
+    }
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+    if (reason.length < 5 || reason.length > 300) {
+      return res.status(400).json({ success: false, error: 'Please give a reason (5 to 300 characters)' });
+    }
+
+    const db = getFirestoreApp();
+    const { id } = req.params;
+    const debtRef = doc(db, 'debts', id);
+    const snap = await getDoc(debtRef);
+    if (!snap.exists()) {
+      return res.status(404).json({ success: false, error: 'Debt not found' });
+    }
+    const debt = snap.data();
+
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const check = defaulting.checkCanDefault(debt, nowSeconds);
+    if (!check.ok) {
+      return res.status(400).json({ success: false, error: check.error });
+    }
+
+    const now = new Date();
+    const defaultedAmount = debt.remainingAmount ?? debt.amount ?? 0;
+    const update = {
+      status: 'defaulted',
+      statusBeforeDefault: debt.status || 'pending',
+      defaultReason: reason,
+      defaultedAt: now,
+      defaultedBy: req.user.uid,
+      defaultedByName: req.user.name || req.user.email || req.user.uid,
+      defaultedAmount,
+      lastUpdatedAt: now,
+      defaultHistory: arrayUnion({
+        action: 'defaulted',
+        reason,
+        by: req.user.uid,
+        byName: req.user.name || req.user.email || req.user.uid,
+        at: now,
+        amount: defaultedAmount,
+      }),
+    };
+    await updateDoc(debtRef, update);
+
+    res.json({ success: true, data: { id, ...debt, ...update } });
+  } catch (error) {
+    console.error('Default debt error:', error);
+    res.status(500).json({ success: false, error: error.message || 'Failed to default debt' });
+  }
+});
+
+router.post('/:id/restore', authenticate, async (req, res) => {
+  try {
+    if (!isVerifiedAdmin(req.user)) {
+      return res.status(403).json({ success: false, error: 'Only admins can restore a defaulted debt' });
+    }
+    const db = getFirestoreApp();
+    const { id } = req.params;
+    const debtRef = doc(db, 'debts', id);
+    const snap = await getDoc(debtRef);
+    if (!snap.exists()) {
+      return res.status(404).json({ success: false, error: 'Debt not found' });
+    }
+    const debt = snap.data();
+    if (debt.status !== 'defaulted') {
+      return res.status(400).json({ success: false, error: 'This debt is not defaulted' });
+    }
+
+    const now = new Date();
+    const update = {
+      status: defaulting.statusForRestore(debt),
+      lastUpdatedAt: now,
+      defaultHistory: arrayUnion({
+        action: 'restored',
+        by: req.user.uid,
+        byName: req.user.name || req.user.email || req.user.uid,
+        at: now,
+        amount: debt.remainingAmount ?? debt.amount ?? 0,
+      }),
+    };
+    await updateDoc(debtRef, update);
+
+    res.json({ success: true, data: { id, ...debt, ...update } });
+  } catch (error) {
+    console.error('Restore debt error:', error);
+    res.status(500).json({ success: false, error: error.message || 'Failed to restore debt' });
+  }
+});
+
 
 module.exports = router;

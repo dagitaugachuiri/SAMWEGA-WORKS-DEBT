@@ -41,6 +41,11 @@ export default function StatsGrid({ stats, formatCurrency,userData }) {
             <p className="text-xl font-bold text-gray-900">
               {formatCurrency(stats.totalOutstanding)}
             </p>
+            {stats.defaultedCount > 0 && (
+              <p className="text-xs text-gray-500">
+                Excludes {formatCurrency(stats.defaultedAmount)} defaulted ({stats.defaultedCount})
+              </p>
+            )}
           </div>
         </div>
       </div>

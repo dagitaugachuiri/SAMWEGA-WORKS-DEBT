@@ -3,9 +3,14 @@ import { CreditCard, MapPin, User, Calendar, DollarSign, MessageSquare, Send, Al
 import { apiService } from '../lib/api';
 import { toast } from 'react-hot-toast';
 import { useRouter } from 'next/router';
+import { useAuth } from '../pages/_app';
 
 export default function DebtCard({ debt, onPaymentClick, onRefresh, onCardClick }) {
   const [showResendModal, setShowResendModal] = useState(false);
+  const [showDefaultModal, setShowDefaultModal] = useState(false);
+  const [defaultReason, setDefaultReason] = useState('');
+  const [defaultBusy, setDefaultBusy] = useState(false);
+  const { userRole } = useAuth();
   const router = useRouter(); // Initialize router hook
 
   const formatCurrency = (amount) => {
@@ -20,8 +25,18 @@ export default function DebtCard({ debt, onPaymentClick, onRefresh, onCardClick 
     return isNaN(date.getTime()) ? 'Invalid Date' : date.toLocaleDateString('en-GB');
   };
 
+  // Days past the due date (0 if not overdue). The server enforces the same minimum.
+  const MIN_DEFAULT_DAYS = 30;
+  const daysOverdue = debt?.dueDate?.seconds
+    ? Math.max(0, Math.floor((Date.now() / 1000 - debt.dueDate.seconds) / 86400))
+    : 0;
+  const balance = debt?.remainingAmount ?? debt?.amount ?? 0;
+  const canDefault = userRole === 'admin' && debt?.status === 'overdue' && balance > 0 && daysOverdue >= MIN_DEFAULT_DAYS;
+
   const getStatusClass = (status) => {
     switch (status) {
+      case 'defaulted':
+        return 'text-purple-700';
       case 'paid':
         return 'text-green-600';
       case 'partially_paid':
@@ -35,6 +50,8 @@ export default function DebtCard({ debt, onPaymentClick, onRefresh, onCardClick 
 
   const getStatusText = (status) => {
     switch (status) {
+      case 'defaulted':
+        return 'Defaulted';
       case 'paid':
         return 'Paid';
       case 'partially_paid':
@@ -43,6 +60,35 @@ export default function DebtCard({ debt, onPaymentClick, onRefresh, onCardClick 
         return 'Overdue';
       default:
         return 'Waiting Payment';
+    }
+  };
+
+  const handleMarkDefaulted = async () => {
+    try {
+      setDefaultBusy(true);
+      const response = await apiService.debts.markDefaulted(debt.id, defaultReason.trim());
+      if (response.data.success) {
+        toast.success('Debt marked as defaulted');
+        setShowDefaultModal(false);
+        setDefaultReason('');
+        onRefresh();
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to mark debt as defaulted');
+    } finally {
+      setDefaultBusy(false);
+    }
+  };
+
+  const handleRestoreDefaulted = async () => {
+    try {
+      const response = await apiService.debts.restoreDefaulted(debt.id);
+      if (response.data.success) {
+        toast.success('Debt restored');
+        onRefresh();
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Failed to restore debt');
     }
   };
 
@@ -133,8 +179,8 @@ export default function DebtCard({ debt, onPaymentClick, onRefresh, onCardClick 
             </div>
           )}
           <div className="flex justify-between items-center">
-            <span className="text-sm text-gray-600">Outstanding:</span>
-            <span className="font-bold text-red-600">{formatCurrency(debt.remainingAmount || 0)}</span>
+            <span className="text-sm text-gray-600">{debt.status === 'defaulted' ? 'Defaulted balance:' : 'Outstanding:'}</span>
+            <span className={`font-bold ${debt.status === 'defaulted' ? 'text-purple-700' : 'text-red-600'}`}>{formatCurrency(debt.remainingAmount || 0)}</span>
           </div>
         </div>
 
@@ -146,11 +192,39 @@ export default function DebtCard({ debt, onPaymentClick, onRefresh, onCardClick 
           <Calendar className="h-4 w-4 text-gray-400" />
           <span className="text-sm text-gray-600">Due On: {formatTimestamp(debt.dueDate?.seconds)  || 'N/A'}</span>
         </div>
+        {(debt.status === 'overdue' || debt.status === 'defaulted') && daysOverdue > 0 && (
+          <p className="text-xs font-medium text-red-600 mb-2">Overdue {daysOverdue} days</p>
+        )}
+        {debt.status === 'defaulted' && (
+          <div className="bg-purple-50 border border-purple-200 rounded p-2 mb-2 text-xs text-purple-900">
+            <p className="font-semibold">Defaulted: not counted as outstanding</p>
+            <p>Reason: {debt.defaultReason || 'N/A'}</p>
+            <p>By {debt.defaultedByName || 'admin'}{debt.defaultedAt?.seconds ? ` on ${formatTimestamp(debt.defaultedAt.seconds)}` : ''}</p>
+          </div>
+        )}
         <div className="flex items-center gap-2 mb-2">
           <User className="h-2 w-2 text-gray-400" />
           <span className="text-xs text-gray-600">Created By {debt.createdBy || 'N/A'}</span>
         </div>
      
+
+        {canDefault && (
+          <button
+            onClick={(e) => { e.stopPropagation(); setShowDefaultModal(true); }}
+            className="w-full mb-2 flex items-center justify-center gap-1 text-sm bg-purple-100 hover:bg-purple-200 text-purple-800 rounded p-2"
+          >
+            <AlertTriangle className="h-4 w-4" />
+            <span>Mark as defaulted</span>
+          </button>
+        )}
+        {userRole === 'admin' && debt.status === 'defaulted' && (
+          <button
+            onClick={(e) => { e.stopPropagation(); handleRestoreDefaulted(); }}
+            className="w-full mb-2 flex items-center justify-center gap-1 text-sm bg-gray-100 hover:bg-gray-200 rounded p-2"
+          >
+            <span>Restore (not defaulted)</span>
+          </button>
+        )}
 
         {debt.status !== 'paid' && (
           <div className="flex gap-2">
@@ -183,6 +257,45 @@ export default function DebtCard({ debt, onPaymentClick, onRefresh, onCardClick 
           </div>
         )}
       </div>
+
+      {showDefaultModal && (
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+          onClick={(e) => { e.stopPropagation(); setShowDefaultModal(false); }}
+        >
+          <div className="bg-white rounded p-4 max-w-sm w-full mx-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-2 text-purple-700 mb-2">
+              <AlertTriangle className="h-5 w-5" />
+              <h3 className="text-base font-semibold">Mark as defaulted</h3>
+            </div>
+            <p className="text-sm text-gray-600 mb-2">
+              {debt.storeOwner?.name || 'This client'} owes <span className="font-medium">{formatCurrency(balance)}</span>, {daysOverdue} days overdue.
+              It will no longer count as outstanding. If the client pays later, the payment is still recorded, and you can restore the debt at any time.
+            </p>
+            <label className="text-sm font-medium text-gray-700">Reason (required)</label>
+            <textarea
+              value={defaultReason}
+              onChange={(e) => setDefaultReason(e.target.value)}
+              maxLength={300}
+              rows={3}
+              className="w-full border rounded p-2 text-sm mt-1 mb-3"
+              placeholder="e.g. Business closed, client unreachable for 3 months"
+            />
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setShowDefaultModal(false)} className="text-sm bg-gray-100 hover:bg-gray-200 rounded p-2">
+                Cancel
+              </button>
+              <button
+                onClick={handleMarkDefaulted}
+                disabled={defaultBusy || defaultReason.trim().length < 5}
+                className="text-sm bg-purple-600 hover:bg-purple-700 text-white rounded p-2 disabled:opacity-50"
+              >
+                {defaultBusy ? 'Saving...' : 'Mark as defaulted'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showResendModal && (
         <div 

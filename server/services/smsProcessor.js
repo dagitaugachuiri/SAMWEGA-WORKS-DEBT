@@ -1,4 +1,5 @@
 const { getFirestoreApp } = require('./firebase');
+const defaulting = require('./defaulting');
 const {
   collection,
   query,
@@ -158,7 +159,7 @@ class SMSProcessor {
       const currentPaidAmount = debt.paidAmount || 0;
       const newPaidAmount = currentPaidAmount + amount;
       const newRemainingAmount = Math.max(0, debt.amount - newPaidAmount);
-      let newStatus = newRemainingAmount === 0 ? 'paid' : 'partially_paid';
+      let newStatus = defaulting.statusAfterPayment(debt.status, newRemainingAmount);
 
       const updateData = {
         paidAmount: newPaidAmount,
@@ -325,7 +326,11 @@ class SMSProcessor {
         return { success: false, message: 'No outstanding debts to apply payment' };
       }
 
-      debts.sort((a, b) => a.createdAt.toDate() - b.createdAt.toDate());
+      // Pay active debts first (oldest first); defaulted debts only get what is left over.
+      debts.sort((a, b) =>
+        (a.status === 'defaulted') - (b.status === 'defaulted') ||
+        a.createdAt.toDate() - b.createdAt.toDate()
+      );
 
       let remainingPayment = amount;
       const batch = writeBatch(this.db);
@@ -341,7 +346,7 @@ class SMSProcessor {
 
         const newPaidAmount = (debt.paidAmount ?? 0) + paymentApplied;
         const newRemainingAmount = outstanding - paymentApplied;
-        const newStatus = newRemainingAmount === 0 ? 'paid' : 'partially_paid';
+        const newStatus = defaulting.statusAfterPayment(debt.status, newRemainingAmount);
 
         // Use original transactionId for first debt (i=0), suffixed for others (i>=1)
         const suffix = i === 0 ? '' : `#${i}`;

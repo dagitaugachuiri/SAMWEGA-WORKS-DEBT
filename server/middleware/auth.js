@@ -21,6 +21,7 @@ const authenticate = async (req, res, next) => {
       try {
         const decodedToken = await admin.auth().verifyIdToken(token);
         req.user = decodedToken;
+        req.user.viaToken = true; // a real logged-in user (not the server fallback)
         
         // Fetch additional user data from Firestore (like role)
         try {

@@ -41,7 +41,8 @@ export default function Filters({
             <option value="pending">Waiting Payment</option>
             <option value="paid">Paid</option>
             <option value="partially_paid">Partially Paid</option>
-            <option value="overdue">Overdue</option>
+            <option value="overdue">Overdue (oldest first)</option>
+            <option value="defaulted">Defaulted</option>
           </select>
         </div>
 

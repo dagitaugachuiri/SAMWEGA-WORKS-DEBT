@@ -90,6 +90,10 @@ export const apiService = {
     // Update debt details
     update: (id, data) => api.patch(`/api/debts/${id}`, data),
 
+    // Defaulted debts (admin only)
+    markDefaulted: (debtId, reason) => api.post(`/api/debts/${debtId}/default`, { reason }),
+    restoreDefaulted: (debtId) => api.post(`/api/debts/${debtId}/restore`),
+
     // Resend invoice SMS
     resendInvoiceSMS: (debtId) => api.post(`/api/debts/${debtId}/resend-invoice-sms`),
 

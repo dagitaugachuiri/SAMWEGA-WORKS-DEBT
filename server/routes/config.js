@@ -124,7 +124,7 @@ const DEFAULT_BANKS = ['Equity', 'Old KCB', 'New KCB', 'Old Absa', 'New Absa', '
 const bankId = (name) =>
   name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-const isAdminUser = (user) => !!user && (user.admin === true || user.role === 'admin');
+const isAdminUser = (user) => !!user && user.viaToken === true && (user.admin === true || user.role === 'admin');
 
 // Get banks (seeds the original six once, so existing behaviour is unchanged)
 router.get('/banks', authenticate, async (req, res) => {

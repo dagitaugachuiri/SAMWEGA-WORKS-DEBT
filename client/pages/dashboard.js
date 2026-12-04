@@ -179,13 +179,23 @@ export default function Dashboard() {
     return matchesSearch && matchesVehiclePlate && matchesDate && matchesMethod && matchesStatus;
   });
 
-  // Stats Calculation
+  // Oldest due date first for the lists where unpaid debts matter most
+  const sortedDebts = ['overdue', 'partially_paid', 'pending'].includes(statusFilter)
+    ? [...filteredDebts].sort((a, b) => (a.dueDate?.seconds || 0) - (b.dueDate?.seconds || 0))
+    : filteredDebts;
+
+  // Stats Calculation (defaulted debts are not counted as outstanding)
+  const defaultedDebts = filteredDebts.filter(d => d.status === 'defaulted');
   const stats = {
     total: filteredDebts.length,
     totalIssued: filteredDebts.reduce((sum, debt) => sum + debt.amount, 0),
     paid: filteredDebts.filter(d => d.status === 'paid').length,
     totalPaid: filteredDebts.reduce((sum, debt) => sum + (debt.paidAmount || 0), 0),
-    totalOutstanding: filteredDebts.reduce((sum, debt) => sum + (debt.remainingAmount || 0), 0)
+    totalOutstanding: filteredDebts
+      .filter(d => d.status !== 'defaulted')
+      .reduce((sum, debt) => sum + (debt.remainingAmount || 0), 0),
+    defaultedCount: defaultedDebts.length,
+    defaultedAmount: defaultedDebts.reduce((sum, debt) => sum + (debt.remainingAmount || 0), 0)
   };
 
   // Utility Functions
@@ -293,7 +303,7 @@ export default function Dashboard() {
           
           <DebtsGrid
             debts={debts}
-            filteredDebts={filteredDebts}
+            filteredDebts={sortedDebts}
             loading={loading}
             searchTerm={searchTerm}
             statusFilter={statusFilter}
